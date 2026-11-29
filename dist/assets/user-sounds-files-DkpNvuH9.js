@@ -1,0 +1,1 @@
+import{Ng as e,Zs as t,qu as n,tu as r}from"./index-BQ7Jf7qu.js";async function i(i,{store:a=n,fetch:o=t}={}){let s=[];for(let t of[...e(i),...r(i)])try{if(await a.has(t.m.hash))continue;await o(t.m.hash,{mime:t.m.mime,size:t.m.size}),s.push(t.m.hash)}catch{}return s}export{i as ensureSoundFiles};

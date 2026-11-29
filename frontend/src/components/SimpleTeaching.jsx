@@ -1,0 +1,21 @@
+import {useEffect,useState} from 'react'
+import {useParams,useNavigate} from 'react-router-dom'
+import {api} from '../lib/coaching-local.js'
+import {useUI} from '../store/useUI.js'
+import {t} from '../lib/i18n.js'
+import {Section,Button,TextField,TextArea,SelectRow} from './ui.jsx'
+import {confirmSheet} from '../sheets.jsx'
+export default function SimpleTeaching(){
+ const {lessonId}=useParams(),nav=useNavigate(),[data,setData]=useState(null),[now,setNow]=useState(Date.now()),[error,setError]=useState(''),[busy,setBusy]=useState(false),[rest,setRest]=useState(60)
+ const load=()=>api('/api/trainer/lessons').then(setData)
+ useEffect(()=>{load().catch(()=>setError(t('Could not load lessons.')));const id=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(id)},[lessonId])
+ if(!data)return <p>{error||t('Loading…')}</p>
+ const lesson=data.lessons.find(l=>l.id===lessonId),person=data.contacts.find(c=>c.id===lesson?.memberId)
+ if(!lesson||!person)return <p>{t('Member not found')}</p>
+ if(lesson.status==='completed')return <div className="narrow"><Section title={t('Teaching completed')}><div className="tr-lesson-form"><p>{person.name}</p><p>{t('Student workout saved and one lesson credit deducted.')}</p><Button variant="primary" onClick={()=>nav('/stats/member/'+person.id+'?tab=workouts')}>{t('View student record')}</Button></div></Section></div>
+ const draft=lesson.simpleDraft||{notes:'',sets:[]},elapsed=Math.max(0,Math.floor((now-(lesson.startedAt||now))/1000))
+ const save=async value=>{try{await api('/api/trainer/lessons/draft',{method:'POST',body:JSON.stringify({id:lessonId,draft:value})});await load()}catch{setError(t('Could not save. Please try again.'))}}
+ const finish=()=>confirmSheet({title:t('Confirm attendance?'),message:t('One lesson credit will be deducted.'),confirmText:t('Finish teaching'),onConfirm:async()=>{setBusy(true);try{await api('/api/trainer/lessons/complete',{method:'POST',body:JSON.stringify({id:lessonId,workout:{id:'simple_'+lessonId,name:lesson.focus||t('Simple teaching'),d:new Date(lesson.start).toLocaleDateString('en-CA'),start:lesson.startedAt||lesson.start,end:Date.now(),entries:[],note:draft.notes,simpleSets:draft.sets,simple:true,vol:draft.sets.reduce((n,s)=>n+(Number(s.weight)||0)*(Number(s.reps)||0)*(Number(s.sets)||1),0)}})});await load();useUI.getState().stopRest()}catch(e){setError(t(e.code==='no-credits'?'Add lesson credits before confirming attendance.':'Could not save. Please try again.'))}finally{setBusy(false)}}})
+ return <div className="narrow"><div className="hdr"><div><h1>{person.name}</h1><div className="sub">{t('Simple teaching')}</div></div></div>{error&&<p role="alert">{error}</p>}<Section title={t('Teaching timer')}><div className="coach-stat-hero"><strong>{String(Math.floor(elapsed/60)).padStart(2,'0')}:{String(elapsed%60).padStart(2,'0')}</strong><span>{lesson.focus}</span></div><SelectRow title={t('Rest between sets')} value={rest} options={[30,60,90,120,180].map(v=>({value:v,label:v+' '+t('sec')}))} onChange={setRest}/><div className="tr-lesson-form"><Button variant="tinted" onClick={()=>useUI.getState().startRest(rest)}>{t('Start rest timer')}</Button></div></Section>
+ <Section title={t('Training notes')}><div className="tr-contact-form tr-lesson-form"><label>{t('Coaching notes')}<TextArea rows={3} value={draft.notes} placeholder={t('Record training observations')} onChange={e=>save({...draft,notes:e.target.value})}/></label>{draft.sets.map((row,i)=><div key={i} className="tr-simple-set"><TextField placeholder={t('Exercise name')} value={row.name} onChange={e=>save({...draft,sets:draft.sets.map((s,j)=>j===i?{...s,name:e.target.value}:s)})}/><div className="tr-profile-fields">{[['weight','Weight (kg)'],['sets','Sets'],['reps','Reps']].map(([key,label])=><label key={key}>{t(label)}<TextField type="number" min="0" step={key==='weight'?0.5:1} placeholder="0" value={row[key]} onChange={e=>save({...draft,sets:draft.sets.map((s,j)=>j===i?{...s,[key]:e.target.value}:s)})}/></label>)}</div></div>)}<Button variant="tinted" icon="plus" onClick={()=>save({...draft,sets:[...draft.sets,{name:'',weight:'',sets:'',reps:''}]})}>{t('Add training note')}</Button></div></Section><div className="tr-lesson-form"><Button variant="primary" disabled={busy||lesson.status!=='scheduled'} onClick={finish}>{t('Finish teaching')}</Button></div></div>
+}
